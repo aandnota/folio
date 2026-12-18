@@ -1,0 +1,16 @@
+{
+	"items": [
+	{
+		"name": "Folio",
+		"priority": 0,
+		"items": [
+		{
+			"name": "Start Folio",
+			"priority": 1,
+			"action": "/mnt/us/extensions/folio/folio.sh",
+			"status": false
+		}
+		]
+	}
+	]
+}
