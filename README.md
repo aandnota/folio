@@ -39,9 +39,8 @@ make kindle    # static ARM (musl) binary, needs zig + FBInk
 
 ## Status
 
-0.1.1 is a diagnostic build. It logs each startup step to `extensions/folio/folio.log` and
-records the exact location of any crash. Version 0.1 segfaulted on first launch on a real
-Kindle 4 (Sauza), and that is being investigated.
+0.1.2 fixes a crash on first launch, caused by macOS `._` metadata files in the fonts folder.
+Startup steps and any crash location are still logged to `extensions/folio/folio.log`.
 
 ## Licence
 

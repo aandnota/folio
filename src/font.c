@@ -42,10 +42,40 @@ static unsigned char *slurp(const char *path, size_t *len)
 	return d;
 }
 
+static unsigned rd16(const unsigned char *p) { return (unsigned)p[0] << 8 | p[1]; }
+static unsigned long rd32(const unsigned char *p)
+{
+	return (unsigned long)p[0] << 24 | (unsigned long)p[1] << 16 | (unsigned long)p[2] << 8 | p[3];
+}
+
+// Reject anything that isn't a well-formed single TrueType/OpenType font
+// (e.g. macOS "._Name.ttf" AppleDouble files) before stb_truetype touches it.
+static int valid_font(const unsigned char *d, size_t len)
+{
+	if (len < 12) return 0;
+	unsigned long tag = rd32(d);
+	if (tag != 0x00010000ul && tag != 0x4F54544Ful /* OTTO */ && tag != 0x74727565ul /* true */) return 0;
+	unsigned n = rd16(d + 4);
+	if (n == 0 || 12 + (size_t)n * 16 > len) return 0;
+	for (unsigned i = 0; i < n; i++) {
+		const unsigned char *t = d + 12 + i * 16;
+		unsigned long off = rd32(t + 8), sz = rd32(t + 12);
+		if (off > len || sz > len - off) return 0;
+	}
+	return 1;
+}
+
 static int load_face(Face *fc, const char *path)
 {
-	fc->data = slurp(path, NULL);
+	size_t len = 0;
+	fc->data = slurp(path, &len);
 	if (!fc->data) return 0;
+	if (!valid_font(fc->data, len)) {
+		fprintf(stderr, "folio: skipping invalid font %s\n", path);
+		free(fc->data);
+		fc->data = NULL;
+		return 0;
+	}
 	if (!stbtt_InitFont(&fc->info, fc->data, stbtt_GetFontOffsetForIndex(fc->data, 0))) {
 		free(fc->data);
 		fc->data = NULL;
@@ -67,6 +97,7 @@ int fonts_scan(const char *dir)
 	if (!d) return 0;
 	struct dirent *e;
 	while ((e = readdir(d)) && nfams < MAX_FAM) {
+		if (e->d_name[0] == '.') continue;  // hidden files, macOS "._" metadata
 		const char *p = strstr(e->d_name, "-Regular.");
 		if (!p) continue;
 		const char *ext = p + 9;

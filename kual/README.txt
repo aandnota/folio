@@ -1,4 +1,4 @@
-FOLIO 0.1.1 — a clean EPUB reader for the Kindle 4 (non-touch)
+FOLIO 0.1.2 — a clean EPUB reader for the Kindle 4 (non-touch)
 =============================================================
 
 What it is
