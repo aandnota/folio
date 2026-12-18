@@ -8,6 +8,7 @@ back to the Kindle when you leave. You start it from KUAL.
 ![Library, reading, settings and contents screens](docs/preview.png)
 
 - Literata typeface, justified text, TeX hyphenation, typographer's quotes
+- Cover pages and illustrations (JPEG, PNG, GIF), scaled and dithered to the Kindle's 16 greys
 - Library with a "Continue reading" card; your place is remembered in every book
 - Table of contents, plus settings for text size, line spacing, margins, alignment, hyphenation,
   typeface and refresh rate
@@ -39,11 +40,11 @@ make kindle    # static ARM (musl) binary, needs zig + FBInk
 
 ## Status
 
-0.1.2 fixes a crash on first launch, caused by macOS `._` metadata files in the fonts folder.
-Startup steps and any crash location are still logged to `extensions/folio/folio.log`.
+0.2 adds cover pages and inline illustrations. Startup steps and any crash location are
+logged to `extensions/folio/folio.log`.
 
 ## Licence
 
 GPLv3, because Folio statically links [FBInk](https://github.com/NiLuJe/FBInk), which is GPLv3.
-Bundled: Literata (SIL OFL, `data/fonts/OFL.txt`), stb_truetype and stb_image_write (public domain),
+Bundled: Literata (SIL OFL, `data/fonts/OFL.txt`), stb_truetype, stb_image and stb_image_write (public domain),
 miniz (MIT), and hyph-utf8 English hyphenation patterns.

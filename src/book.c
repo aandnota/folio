@@ -509,7 +509,7 @@ int book_open(Book *b, const char *path)
 
 	Item *items = NULL;
 	int nitems = 0;
-	char tocid[128] = "";
+	char tocid[128] = "", coverid[128] = "";
 	Lex L = { opf, opf + strlen(opf) };
 	Tok t;
 	while (lex_next(&L, &t)) {
@@ -524,6 +524,10 @@ int book_open(Book *b, const char *path)
 			resolve(base, href, it->href, sizeof it->href);
 			attr_get(&t, "media-type", it->type, sizeof it->type);
 			attr_get(&t, "properties", it->props, sizeof it->props);
+		} else if (tag_is(&t, "meta")) {
+			char nm[64] = "";
+			if (attr_get(&t, "name", nm, sizeof nm) && !strcasecmp(nm, "cover"))
+				attr_get(&t, "content", coverid, sizeof coverid);
 		} else if (tag_is(&t, "spine")) {
 			attr_get(&t, "toc", tocid, sizeof tocid);
 		} else if (tag_is(&t, "itemref")) {
@@ -548,6 +552,36 @@ int book_open(Book *b, const char *path)
 		}
 	}
 	free(opf);
+
+	// Cover: if the book names a cover image that none of its first pages shows,
+	// add a synthetic cover page at the front.
+	for (int i = 0; i < nitems && !b->cover[0]; i++)
+		if (strstr(items[i].props, "cover-image") || (coverid[0] && !strcmp(items[i].id, coverid)))
+			if (strstr(items[i].type, "image/") && !strstr(items[i].type, "svg"))
+				snprintf(b->cover, sizeof b->cover, "%s", items[i].href);
+	if (b->cover[0] && b->nspine) {
+		const char *bn = strrchr(b->cover, '/');
+		bn = bn ? bn + 1 : b->cover;
+		int shown = 0;
+		for (int i = 0; i < b->nspine && i < 3 && !shown; i++) {
+			char *d = zip_read(z, b->spine[i], NULL);
+			if (d) {
+				// match the file name, raw or %-encoded spaces aside
+				if (strstr(d, bn)) shown = 1;
+				free(d);
+			}
+		}
+		if (!shown) {
+			b->spine = realloc(b->spine, sizeof(char *) * (size_t)(b->nspine + 1));
+			b->spine_size = realloc(b->spine_size, sizeof(size_t) * (size_t)(b->nspine + 1));
+			memmove(b->spine + 1, b->spine, sizeof(char *) * (size_t)b->nspine);
+			memmove(b->spine_size + 1, b->spine_size, sizeof(size_t) * (size_t)b->nspine);
+			b->spine[0] = strdup("\x01" "cover");
+			b->spine_size[0] = 1;
+			b->total_size += 1;
+			b->nspine++;
+		}
+	}
 
 	// table of contents: EPUB3 nav first, then NCX
 	for (int i = 0; i < nitems && !b->ntoc; i++) {
@@ -607,13 +641,16 @@ typedef struct {
 	int it, bold, skip, pre, quote, center, list;
 	int hlevel;
 	int prev_heading;  // previous block was a heading / break → no indent
-	int had_img;
 	uint32_t prev;
 	uint8_t pflags;    // flags from the current <p class=...>
 } P;
 
 void chapter_free(Chapter *c)
 {
+	for (int i = 0; i < c->nimg; i++) free(c->img[i]);
+	free(c->img);
+	free(c->imgw);
+	free(c->imgh);
 	free(c->ch);
 	free(c->blk);
 	memset(c, 0, sizeof *c);
@@ -730,7 +767,7 @@ static int is_block_tag(const Tok *t)
 	return 0;
 }
 
-static void parse_html(Chapter *c, const char *html, size_t len)
+static void parse_html(Chapter *c, const char *html, size_t len, const char *base)
 {
 	P p;
 	memset(&p, 0, sizeof p);
@@ -754,7 +791,7 @@ static void parse_html(Chapter *c, const char *html, size_t len)
 			continue;
 		}
 		if (tag_is(&t, "style") || tag_is(&t, "script")) continue;
-		if (tag_is(&t, "head") || tag_is(&t, "svg") ||
+		if (tag_is(&t, "head") ||
 		    tag_is(&t, "title")) {
 			if (!t.self) p.skip += t.close ? -1 : 1;
 			if (p.skip < 0) p.skip = 0;
@@ -786,10 +823,23 @@ static void parse_html(Chapter *c, const char *html, size_t len)
 			p.prev_heading = 1;
 			continue;
 		}
-		if (tag_is(&t, "img") || tag_is(&t, "image")) {
-			char alt[256] = "";
-			p.had_img = 1;
-			attr_get(&t, "alt", alt, sizeof alt);
+		if ((tag_is(&t, "img") || tag_is(&t, "image")) && !t.close) {
+			char src[512] = "", zp[1024];
+			if (!attr_get(&t, "src", src, sizeof src)) attr_get(&t, "href", src, sizeof src);
+			if (!src[0] || !strncmp(src, "data:", 5) || !strncmp(src, "http", 4)) continue;
+			resolve(base, src, zp, sizeof zp);
+			// the same image twice in a row (img + svg fallback) only once
+			if (c->nimg && c->nblk && c->blk[c->nblk - 1].type == B_IMG && !strcmp(c->img[c->nimg - 1], zp)) continue;
+			end_block(&p);
+			c->img = realloc(c->img, sizeof(char *) * (size_t)(c->nimg + 1));
+			c->imgw = realloc(c->imgw, sizeof(short) * (size_t)(c->nimg + 1));
+			c->imgh = realloc(c->imgh, sizeof(short) * (size_t)(c->nimg + 1));
+			c->img[c->nimg] = strdup(zp);
+			c->imgw[c->nimg] = c->imgh[c->nimg] = 0;
+			Block ib = { B_IMG, 0, c->nch, c->nimg };  // len holds the image index
+			push_blk(c, ib);
+			c->nimg++;
+			p.prev_heading = 1;
 			continue;
 		}
 		if (is_block_tag(&t)) {
@@ -831,16 +881,6 @@ static void parse_html(Chapter *c, const char *html, size_t len)
 		}
 	}
 	end_block(&p);
-	if (c->nblk == 0) {
-		// image-only page (cover, plate...)
-		const char *s = p.had_img ? "Illustration" : "";
-		if (*s) {
-			int st = c->nch;
-			while (*s) push_ch(c, (uint32_t)*s++, ST_IT);
-			Block b = { B_P, BF_CENTER | BF_NOINDENT, st, c->nch - st };
-			push_blk(c, b);
-		}
-	}
 }
 
 static void parse_txt(Chapter *c, const char *s, size_t len)
@@ -894,10 +934,29 @@ int book_load_chapter(Book *b, int idx, Chapter *c)
 		parse_txt(c, b->txt + off, b->spine_size[idx]);
 		return 1;
 	}
+	if (b->spine[idx][0] == '\x01') {
+		// synthetic cover page
+		c->img = malloc(sizeof(char *));
+		c->imgw = calloc(1, sizeof(short));
+		c->imgh = calloc(1, sizeof(short));
+		c->img[0] = strdup(b->cover);
+		c->nimg = 1;
+		Block ib = { B_IMG, 0, 0, 0 };  // len = image 0
+		push_blk(c, ib);
+		return 1;
+	}
 	size_t n = 0;
 	char *html = zip_read(b->zip, b->spine[idx], &n);
 	if (!html) return 0;
-	parse_html(c, html, n);
+	char base[512];
+	dir_of(b->spine[idx], base, sizeof base);
+	parse_html(c, html, n, base);
 	free(html);
 	return 1;
+}
+
+unsigned char *book_read_file(Book *b, const char *zpath, size_t *len)
+{
+	if (!b->zip) return NULL;
+	return (unsigned char *)zip_read(b->zip, zpath, len);
 }

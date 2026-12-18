@@ -1,4 +1,4 @@
-FOLIO 0.1.2 — a clean EPUB reader for the Kindle 4 (non-touch)
+FOLIO 0.2 — a clean EPUB reader for the Kindle 4 (non-touch)
 =============================================================
 
 What it is
@@ -8,6 +8,7 @@ while you read and gives it back to the Kindle when you leave. It reads
 .epub and .txt files from your "documents" folder.
 
   * Literata typeface, justified text, real hyphenation, smart quotes
+  * Cover pages and illustrations (JPEG, PNG, GIF), dithered for e-ink
   * Remembers your place in every book
   * Library with a "Continue reading" card, table of contents, settings
 

@@ -75,7 +75,7 @@ typedef struct {
 	uint8_t  st;   // ST_* bits
 } Ch;
 
-enum { B_P = 0, B_H1, B_H2, B_H3, B_HR, B_PRE };
+enum { B_P = 0, B_H1, B_H2, B_H3, B_HR, B_PRE, B_IMG };  // B_IMG: start = text position, len = index into Chapter.img
 enum { BF_NOINDENT = 1, BF_CENTER = 2, BF_QUOTE = 4, BF_RIGHT = 8, BF_LIST = 16 };
 
 typedef struct {
@@ -88,6 +88,9 @@ typedef struct {
 	int    nch, cap;
 	Block *blk;
 	int    nblk, bcap;
+	char **img;     // zip paths of images referenced by B_IMG blocks
+	short *imgw, *imgh;  // natural size, 0 = not probed yet, -1 = unreadable
+	int    nimg;
 } Chapter;
 
 typedef struct {
@@ -111,6 +114,7 @@ typedef struct {
 	void  *zip;          // mz_zip_archive*
 	char  *txt;          // for .txt books
 	size_t txt_len;
+	char   cover[512];   // cover image path (when the spine lacks a cover page)
 } Book;
 
 int  book_meta(const char *path, char *title, size_t tl, char *author, size_t al);  // quick, for the library
@@ -119,5 +123,12 @@ void book_close(Book *b);
 int  book_load_chapter(Book *b, int idx, Chapter *c);
 void chapter_free(Chapter *c);
 const char *book_chapter_title(Book *b, int idx);
+unsigned char *book_read_file(Book *b, const char *zpath, size_t *len);  // malloc'd
+
+// ---------------------------------------------------------------- images
+int  img_probe(Book *b, const char *path, int *w, int *h);
+// Decode, scale to dw x dh, dither to 16 greys and draw at (x, y). Returns 0 on failure.
+int  img_draw(Book *b, const char *path, int x, int y, int dw, int dh);
+void img_cache_clear(void);
 
 #endif

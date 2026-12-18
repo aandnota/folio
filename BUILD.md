@@ -8,6 +8,7 @@ Folio is plain C (C99) with four pieces:
 | `src/main.c` | line breaking, justification, pagination, library / reader / menu / contents screens |
 | `src/font.c` | stb_truetype glyph cache and drawing into an 8-bit 600×800 canvas |
 | `src/hyph.c` | Liang (TeX) hyphenation using hyph-utf8 patterns |
+| `src/image.c` | JPEG/PNG/GIF decoding (stb_image), area-average scaling, Floyd–Steinberg dither to 16 greys |
 | `src/plat_kindle.c` | Kindle backend: FBInk for e-ink refresh, evdev for buttons |
 | `src/plat_sim.c` | Desktop simulator: writes each screen to a PNG, reads keys from a script |
 
@@ -34,7 +35,7 @@ The Kindle 4 runs Linux 2.6.31, so the binary is linked **statically against mus
 Test the ARM build without a Kindle (identical output to the desktop build):
 
     zig cc -target arm-linux-musleabi -mcpu=cortex_a8 -static -Isrc -Ithird_party \
-        src/{main,font,book,hyph,plat_sim}.c third_party/miniz.c -lm -o build/folio-sim-arm
+        src/{main,font,book,hyph,image,plat_sim}.c third_party/miniz.c -lm -o build/folio-sim-arm
     qemu-arm-static build/folio-sim-arm ~/Books /tmp/folio-data out "OK,NEXT"
 
 ## Packaging

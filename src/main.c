@@ -135,6 +135,8 @@ typedef struct {
 	uint8_t kind;     // block type
 	uint8_t first;    // first line of its block
 	uint8_t last;     // last line of its block
+	short ih;         // image height (B_IMG lines)
+	short img;        // image index (B_IMG lines)
 } Line;
 
 typedef struct {
@@ -272,7 +274,43 @@ static void layout_block(int bi, int first_in_chapter)
 	}
 
 	if (kind == B_HR) {
-		Line l = { b->start, b->start, bi, 0, 0, 0, (short)(plh * 2), 0, 0, B_HR, 1, 1 };
+		Line l = { b->start, b->start, bi, 0, 0, 0, (short)(plh * 2), 0, 0, B_HR, 1, 1, 0, 0 };
+		add_line(l);
+		return;
+	}
+	if (kind == B_IMG) {
+		int ii = b->len;
+		if (chap.imgw[ii] == 0) {
+			int w = 0, h = 0;
+			stage("probe image", chap.img[ii]);
+			if (img_probe(&book, chap.img[ii], &w, &h) && w < 32000 && h < 32000) {
+				chap.imgw[ii] = (short)w;
+				chap.imgh[ii] = (short)h;
+			} else chap.imgw[ii] = chap.imgh[ii] = -1;
+		}
+		if (chap.imgw[ii] <= 0) return;  // unreadable: leave it out
+		int W = SCR_W - 2 * margin();
+		int H = text_bottom() - text_top() - plh;
+		// ornaments and small pictures stay at their own size; illustrations
+		// at least 60% of the column wide are fitted to the column (up to 2x)
+		float sc = chap.imgw[ii] * 5 >= W * 3 ? 2.0f : 1.0f;
+		if (W / (float)chap.imgw[ii] < sc) sc = W / (float)chap.imgw[ii];
+		if (H / (float)chap.imgh[ii] < sc) sc = H / (float)chap.imgh[ii];
+		int dw = (int)(chap.imgw[ii] * sc), dh = (int)(chap.imgh[ii] * sc);
+		if (dw < 1) dw = 1;
+		if (dh < 1) dh = 1;
+		Line l;
+		memset(&l, 0, sizeof l);
+		l.c0 = l.c1 = b->start;
+		l.img = (short)ii;
+		l.blk = bi;
+		l.kind = B_IMG;
+		l.x = (short)((W - dw) / 2);
+		l.w = (short)dw;
+		l.ih = (short)dh;
+		l.h = (short)(dh + plh / 2);
+		l.before = (short)(bi ? plh / 2 : 0);
+		l.first = l.last = 1;
 		add_line(l);
 		return;
 	}
@@ -474,11 +512,12 @@ static int load_chapter(int idx)
 	snprintf(ib, sizeof ib, "%d", idx);
 	stage("load chapter", ib);
 	chapter_free(&chap);
-	if (!book_load_chapter(&book, idx, &chap)) return 0;
+	int ok = book_load_chapter(&book, idx, &chap);
+	if (!ok) chapter_free(&chap);  // lay out an empty chapter so nothing points at freed text
 	stage("layout chapter", ib);
 	chap_idx = idx;
 	layout_chapter();
-	return 1;
+	return ok;
 }
 
 static float book_pct(void)
@@ -513,6 +552,12 @@ static void draw_line(const Line *l, int top)
 		}
 		return;
 	}
+	if (l->kind == B_IMG) {
+		if (!img_draw(&book, chap.img[l->img], margin() + l->x, top, l->w, l->ih)) {
+			gfx_fill(margin() + l->x, top, l->w, l->ih, 235);
+		}
+		return;
+	}
 	float asc = font_ascent(S.fam, px), desc = font_descent(S.fam, px);
 	baseline = top + (int)lrintf((l->h - (asc - desc)) / 2 + asc);
 	float x = (float)(margin() + l->x);
@@ -542,11 +587,35 @@ static void fmt_pct(char *buf, size_t n, float pct)
 	snprintf(buf, n, "%d%%", v);
 }
 
+static int is_cover_chapter(void)
+{
+	return chap.nblk == 1 && chap.blk[0].type == B_IMG && chap.imgw[chap.blk[0].len] > 0;
+}
+
+static int page_has_image(void)
+{
+	if (npages == 0) return 0;
+	for (int i = pages[page].l0; i < pages[page].l1; i++)
+		if (lines[i].kind == B_IMG) return 1;
+	return 0;
+}
+
 static void draw_page(void)
 {
 	stage("draw page", NULL);
 	gfx_clear(255);
 	if (npages == 0) return;
+	if (is_cover_chapter()) {
+		// a page that is only an image: show it as large as the screen allows
+		int ii = chap.blk[0].len;
+		int w = chap.imgw[ii], h = chap.imgh[ii];
+		float sc = SCR_W / (float)w;
+		if (SCR_H / (float)h < sc) sc = SCR_H / (float)h;
+		int dw = (int)(w * sc), dh = (int)(h * sc);
+		if (!img_draw(&book, chap.img[ii], (SCR_W - dw) / 2, (SCR_H - dh) / 2, dw, dh))
+			gfx_text(UI, ST_IT, 18, SCR_W / 2 - 40, SCR_H / 2, GRAY, "Illustration", 0);
+		return;
+	}
 	Page *p = &pages[page];
 	int y = text_top();
 	for (int i = p->l0; i < p->l1; i++) {
@@ -993,9 +1062,13 @@ static void present_partial(void) { plat_present(0, 0, SCR_W, SCR_H, 0); }
 
 static void show_page(int force_flash)
 {
+	static int prev_img;
 	draw_page();
 	turns++;
-	if (force_flash || (S.refresh == 0) || (S.refresh > 0 && turns >= S.refresh)) present_full();
+	int img = page_has_image() || is_cover_chapter();
+	int leaving_img = prev_img;
+	prev_img = img;
+	if (force_flash || img || leaving_img || (S.refresh == 0) || (S.refresh > 0 && turns >= S.refresh)) present_full();
 	else present_partial();
 }
 
@@ -1013,6 +1086,7 @@ static void toast(const char *msg)
 static int open_book(const char *path)
 {
 	if (book_open_ok) { save_position(); book_close(&book); book_open_ok = 0; }
+	img_cache_clear();
 	chapter_free(&chap);
 	chap_idx = -1;
 	stage("open book", path);
@@ -1026,7 +1100,15 @@ static int open_book(const char *path)
 	int c = 0, off = 0;
 	pos_load(path, &c, &off, NULL, NULL);
 	if (c < 0 || c >= book.nspine) c = 0, off = 0;
-	if (!load_chapter(c)) { if (!load_chapter(0)) return 0; off = 0; }
+	if (!load_chapter(c)) {
+		off = 0;
+		if (!load_chapter(0)) {
+			book_close(&book);
+			book_open_ok = 0;
+			toast("Couldn\xE2\x80\x99t open this book");
+			return 0;
+		}
+	}
 	page = page_of_offset(off);
 	return 1;
 }

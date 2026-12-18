@@ -70,7 +70,7 @@ int plat_init(int argc, char **argv)
 	sigaction(SIGBUS, &sa, NULL);
 	sigaction(SIGILL, &sa, NULL);
 	sigaction(SIGFPE, &sa, NULL);
-	fprintf(stderr, "folio: version 0.1.2\n");
+	fprintf(stderr, "folio: version 0.2\n");
 	signal(SIGTERM, on_signal);
 	signal(SIGINT, on_signal);
 

@@ -5,7 +5,7 @@
 # Kindle build needs: zig (pip install ziglang) and a static FBInk built with
 #   make -C $(FBINK) staticlib KINDLE=1 MINIMAL=1 IMAGE=1 CC="zig cc -target arm-linux-musleabi -mcpu=cortex_a8" ...
 
-SRC      := src/main.c src/font.c src/book.c src/hyph.c
+SRC      := src/main.c src/font.c src/book.c src/hyph.c src/image.c
 INC      := -Isrc -Ithird_party
 FBINK    ?= ../deps/FBInk
 ZIGCC    ?= python3 -m ziglang cc
